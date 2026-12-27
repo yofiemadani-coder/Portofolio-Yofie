@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LeakGuard - Monitoring Kebocoran Pipa</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        brand: {
+                            light: '#e8f5e9',
+                            DEFAULT: '#2e7d32',
+                            dark: '#1b5e20',
+                        },
+                        danger: {
+                            light: '#ffebee',
+                            DEFAULT: '#d32f2f',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { background-color: #f3f8f4; }
+        /* Gaya khusus untuk Gauge Semi-Circle */
+        .gauge-container { position: relative; width: 100%; height: 120px; overflow: hidden; }
+        .gauge-background { fill: none; stroke: #e5e7eb; stroke-width: 20; stroke-linecap: round; }
+        .gauge-progress { fill: none; stroke-width: 20; stroke-linecap: round; transition: stroke-dashoffset 1s ease-out; }
+        .gauge-text { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); text-align: center; }
+        
+        /* Styling Chart Container */
+        .chart-container { position: relative; height: 250px; width: 100%; }
+        
+        /* Custom Scrollbar untuk Log */
+        .log-container::-webkit-scrollbar { width: 6px; }
+        .log-container::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 10px; }
+        .log-container::-webkit-scrollbar-thumb { background: #c1c1c1; border-radius: 10px; }
+    </style>
+</head>
+<body class="text-gray-800 font-sans antialiased flex h-screen overflow-hidden">
+
+    <!-- SIDEBAR -->
+    <aside class="w-64 bg-white border-r border-gray-200 flex flex-col h-full z-10">
+        <div class="p-6">
+            <h1 class="text-2xl font-bold text-brand">LeakGuard</h1>
+            <p class="text-xs text-gray-500 mt-1">Monitoring Kebocoran Pipa</p>
+        </div>
+        
+        <nav class="flex-1 px-4 space-y-2 mt-4">
+            <p class="text-xs font-semibold text-gray-400 px-2 mb-2 uppercase tracking-wider">Menu Utama</p>
+            <a href="#" onclick="switchPage('dashboard')" id="nav-dashboard" class="flex items-center px-4 py-3 bg-brand-light text-brand font-medium rounded-lg">
+                Dashboard
+            </a>
+            <a href="#" onclick="switchPage('historis')" id="nav-historis" class="flex items-center px-4 py-3 text-gray-600 hover:bg-gray-50 rounded-lg">
+                Historis
+            </a>
+            <a href="#" class="flex items-center px-4 py-3 text-gray-600 hover:bg-gray-50 rounded-lg">
+                Pengaturan
+            </a>
+        </nav>
+
+        <div class="p-4 border-t border-gray-200">
+            <div class="flex items-center text-sm text-gray-600 bg-gray-50 px-3 py-2 rounded-lg border border-gray-200">
+                <span class="w-2 h-2 bg-green-500 rounded-full mr-2"></span>
+                MQTT Connected
+            </div>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT -->
+    <main class="flex-1 overflow-y-auto">
+        
+        <!-- ==================== PAGE 1: DASHBOARD ==================== -->
+        <div id="page-dashboard" class="p-8 max-w-7xl mx-auto">
+            <!-- Header -->
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h2 class="text-2xl font-bold text-gray-800">Dashboard Monitoring</h2>
+                    <p class="text-gray-500 text-sm mt-1">Sistem Deteksi Kebocoran Pipa - 2 Sensor Water Flow</p>
+                </div>
+                <div class="flex space-x-3">
+                    <button class="bg-brand text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-dark transition shadow-sm">
+                        Export PDF
+                    </button>
+                    <button class="border border-danger text-danger px-4 py-2 rounded-lg text-sm font-medium hover:bg-danger-light transition">
+                        Reset
+                    </button>
+                </div>
+            </div>
+
+            <!-- Top Stats -->
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+                    <p class="text-xs text-gray-500 mb-1">Waktu Sekarang</p>
+                    <p class="font-semibold text-gray-800">06/12/2026 22.01.17</p>
+                </div>
+                <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+                    <p class="text-xs text-gray-500 mb-1">Status Perangkat (ESP32)</p>
+                    <p class="font-semibold text-brand">Online</p>
+                </div>
+                <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+                    <p class="text-xs text-gray-500 mb-1">Data Terakhir Diterima</p>
+                    <p class="font-semibold text-gray-800">22.01.15</p>
+                </div>
+                <div class="bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+                    <p class="text-xs text-gray-500 mb-1">Toleransi Selisih</p>
+                    <p class="font-semibold text-gray-800">5 %</p>
+                </div>
+            </div>
+
+            <!-- Alert Banner (Simulasi Kebocoran) -->
+            <div class="bg-danger-light border border-danger rounded-xl p-4 flex justify-between items-center mb-6 shadow-sm">
+                <div class="flex items-center">
+                    <i class="fa-solid fa-triangle-exclamation text-danger text-xl mr-3"></i>
+                    <div>
+                        <h3 class="font-bold text-danger">KEBOCORAN TERDETEKSI</h3>
+                        <!-- Data disesuaikan dengan satuan L/menit dan kalkulasi toleransi 5% -->
+                        <p class="text-sm text-red-700 mt-1">Selisih debit <strong>7.5 L/menit (30%)</strong> melebihi toleransi 5%. Sejak 22.00.48. Notifikasi + alarm dikirim ke HP.</p>
+                    </div>
+                </div>
+                <button class="bg-danger text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-red-700 transition shadow-sm">
+                    Matikan Alarm
+                </button>
+            </div>
+
+            <!-- Sensor Gauges -->
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-6">
+                <!-- Sensor 1 -->
+                <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm text-center relative">
+                    <p class="text-sm font-semibold text-gray-600 text-left mb-2">Flow Sensor 1</p>
+                    <p class="text-xs text-gray-400 text-left mb-4">Pipa masuk (hulu)</p>
+                    
+                    <div class="gauge-container mx-auto w-48">
+                        <svg viewBox="0 0 100 50">
+                            <path class="gauge-background" d="M 10 50 A 40 40 0 0 1 90 50" />
+                            <!-- Progress: 25/30 * 100 = 83% dari setengah lingkaran -->
+                            <path class="gauge-progress stroke-brand" d="M 10 50 A 40 40 0 0 1 90 50" stroke-dasharray="125.6" stroke-dashoffset="21" />
+                        </svg>
+                        <div class="gauge-text">
+                            <h3 class="text-3xl font-bold text-gray-800">25.0</h3>
+                            <p class="text-sm text-gray-500">L/menit</p>
+                        </div>
+                    </div>
+                    <div class="flex justify-between text-xs text-gray-400 mt-2 px-4">
+                        <span>0</span>
+                        <span>30</span>
+                    </div>
+                </div>
+
+                <!-- Selisih -->
+                <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex flex-col justify-center items-center">
+                    <p class="text-sm font-semibold text-gray-600 mb-1">Selisih (S1 - S2)</p>
+                    <h3 class="text-3xl font-bold text-danger mb-1">7.5 L/menit</h3>
+                    <p class="text-sm font-bold text-danger tracking-widest mb-2">BOCOR</p>
+                    <p class="text-xs text-center text-gray-400">Aturan: selisih lebih dari<br>toleransi 5% = bocor</p>
+                </div>
+
+                <!-- Sensor 2 -->
+                <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm text-center relative">
+                    <p class="text-sm font-semibold text-gray-600 text-left mb-2">Flow Sensor 2</p>
+                    <p class="text-xs text-gray-400 text-left mb-4">Pipa keluar (hilir)</p>
+                    
+                    <div class="gauge-container mx-auto w-48">
+                        <svg viewBox="0 0 100 50">
+                            <path class="gauge-background" d="M 10 50 A 40 40 0 0 1 90 50" />
+                            <!-- Progress: 17.5/30 * 100 = 58% dari setengah lingkaran -->
+                            <path class="gauge-progress stroke-danger" d="M 10 50 A 40 40 0 0 1 90 50" stroke-dasharray="125.6" stroke-dashoffset="52.5" />
+                        </svg>
+                        <div class="gauge-text">
+                            <h3 class="text-3xl font-bold text-gray-800">17.5</h3>
+                            <p class="text-sm text-gray-500">L/menit</p>
+                        </div>
+                    </div>
+                    <div class="flex justify-between text-xs text-gray-400 mt-2 px-4">
+                        <span>0</span>
+                        <span>30</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Alur Pipa -->
+            <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm mb-6">
+                <h3 class="font-semibold text-gray-800 mb-6">Alur Pipa</h3>
+                <div class="relative flex items-center justify-between w-full px-10">
+                    <!-- Garis Pipa -->
+                    <div class="absolute left-10 right-10 h-2 bg-gray-200 rounded-full z-0"></div>
+                    
+                    <!-- Node S1 -->
+                    <div class="relative z-10 flex flex-col items-center">
+                        <div class="w-10 h-10 bg-brand text-white rounded-full flex items-center justify-center font-bold text-sm shadow">S1</div>
+                    </div>
+                    
+                    <!-- Area Bocor (Tengah) -->
+                    <div class="relative z-10 flex flex-col items-center">
+                        <div class="h-8 border-l-4 border-dotted border-danger mb-1"></div>
+                        <p class="text-xs text-danger font-medium absolute top-10 whitespace-nowrap">area diduga bocor</p>
+                    </div>
+                    
+                    <!-- Node S2 -->
+                    <div class="relative z-10 flex flex-col items-center">
+                        <div class="w-10 h-10 bg-danger text-white rounded-full flex items-center justify-center font-bold text-sm shadow">S2</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Charts & Logs -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Grafik Real-time -->
+                <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm lg:col-span-2">
+                    <h3 class="font-semibold text-gray-800 mb-4">Grafik Debit Real-time (S1 vs S2)</h3>
+                    <div class="chart-container">
+                        <canvas id="realtimeChart"></canvas>
+                    </div>
+                    <div class="flex items-center mt-4 text-xs text-gray-500">
+                        <span class="flex items-center mr-4"><span class="w-3 h-3 bg-brand rounded-full mr-2"></span>Hijau: Sensor 1</span>
+                        <span class="flex items-center"><span class="w-3 h-3 bg-danger rounded-full mr-2"></span>Merah: Sensor 2</span>
+                    </div>
+                </div>
+
+                <!-- Log Aktivitas -->
+                <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm">
+                    <h3 class="font-semibold text-gray-800 mb-4">Log Aktivitas</h3>
+                    <div class="space-y-4 log-container overflow-y-auto max-h-[250px] pr-2">
+                        <div class="text-sm">
+                            <span class="text-xs text-gray-400 block mb-1">22.00.48</span>
+                            <p class="text-gray-700">- Kebocoran terdeteksi (selisih 30%)</p>
+                        </div>
+                        <div class="text-sm">
+                            <span class="text-xs text-gray-400 block mb-1">22.00.10</span>
+                            <p class="text-gray-700">- Debit normal</p>
+                        </div>
+                        <div class="text-sm">
+                            <span class="text-xs text-gray-400 block mb-1">21.58.58</span>
+                            <p class="text-gray-700">- Terhubung ke broker MQTT</p>
+                        </div>
+                        <div class="text-sm">
+                            <span class="text-xs text-gray-400 block mb-1">21.58.58</span>
+                            <p class="text-gray-700">- Status ESP32: online</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ==================== PAGE 2: HISTORIS ==================== -->
+        <div id="page-historis" class="p-8 max-w-7xl mx-auto hidden">
+            <!-- Header -->
+            <div class="flex justify-between items-center mb-6">
+                <div>
+                    <h2 class="text-2xl font-bold text-gray-800">Data Historis</h2>
+                    <p class="text-gray-500 text-sm mt-1">Riwayat debit dan kejadian kebocoran</p>
+                </div>
+                <div class="flex space-x-3">
+                    <button class="bg-brand text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-brand-dark transition shadow-sm">
+                        Export PDF Historis
+                    </button>
+                    <button class="border border-danger text-danger px-4 py-2 rounded-lg text-sm font-medium hover:bg-danger-light transition">
+                        Reset Historis
+                    </button>
+                </div>
+            </div>
+
+            <!-- Grafik Historis -->
+            <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm mb-6">
+                <h3 class="font-semibold text-gray-800 mb-4">Debit S1 vs S2 (rentang waktu dipilih)</h3>
+                <div class="h-72 w-full">
+                    <canvas id="historyChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Tabel Data Historis -->
+            <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+                <div class="p-6 border-b border-gray-200 flex justify-between items-center flex-wrap gap-4">
+                    <h3 class="font-semibold text-gray-800">Tabel Data Historis</h3>
+                    <button class="bg-[#997a00] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#7a6100] transition shadow-sm flex items-center">
+                        Download CSV
+                    </button>
+                </div>
+                
+                <!-- Filter Data -->
+                <div class="p-6 bg-gray-50 flex flex-wrap items-end gap-4 border-b border-gray-200">
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">DARI</label>
+                        <input type="datetime-local" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand" value="2026-11-29T21:58">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">SAMPAI</label>
+                        <input type="datetime-local" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand" value="2026-12-06T21:58">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-gray-500 mb-1">STATUS</label>
+                        <select class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand bg-white">
+                            <option>Semua</option>
+                            <option>Bocor</option>
+                            <option>Normal</option>
+                        </select>
+                    </div>
+                    <button class="bg-brand text-white px-6 py-2 rounded-lg text-sm font-medium hover:bg-brand-dark transition shadow-sm">
+                        Terapkan
+                    </button>
+                </div>
+
+                <!-- Tabel -->
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-gray-50 text-gray-600 text-sm border-b border-gray-200">
+                                <th class="p-4 font-semibold">Waktu</th>
+                                <th class="p-4 font-semibold">Sensor 1 (L/menit)</th>
+                                <th class="p-4 font-semibold">Sensor 2 (L/menit)</th>
+                                <th class="p-4 font-semibold">Selisih (L/menit)</th>
+                                <th class="p-4 font-semibold">Selisih (%)</th>
+                                <th class="p-4 font-semibold">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody class="text-sm text-gray-700">
+                            <tr class="border-b border-gray-100 hover:bg-gray-50">
+                                <td class="p-4">06/12/2026 22.00.48</td>
+                                <td class="p-4">25.0</td>
+                                <td class="p-4">17.5</td>
+                                <td class="p-4">7.5</td>
+                                <td class="p-4">30.0</td>
+                                <td class="p-4 font-bold text-danger">Bocor</td>
+                            </tr>
+                            <tr class="border-b border-gray-100 hover:bg-gray-50">
+                                <td class="p-4">06/12/2026 22.00.10</td>
+                                <td class="p-4">24.5</td>
+                                <td class="p-4">24.2</td>
+                                <td class="p-4">0.3</td>
+                                <td class="p-4">1.2</td>
+                                <td class="p-4 font-bold text-brand">Normal</td>
+                            </tr>
+                            <tr class="border-b border-gray-100 hover:bg-gray-50">
+                                <td class="p-4">06/12/2026 21.59.50</td>
+                                <td class="p-4">24.6</td>
+                                <td class="p-4">24.5</td>
+                                <td class="p-4">0.1</td>
+                                <td class="p-4">0.4</td>
+                                <td class="p-4 font-bold text-brand">Normal</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="p-4 text-xs text-gray-500 bg-white">
+                    Contoh baris data.
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- SCRIPT UNTUK LOGIKA WEB -->
+    <script>
+        // --- NAVIGASI SPA (Single Page Application) ---
+        function switchPage(page) {
+            const dash = document.getElementById('page-dashboard');
+            const hist = document.getElementById('page-historis');
+            const navDash = document.getElementById('nav-dashboard');
+            const navHist = document.getElementById('nav-historis');
+
+            if (page === 'dashboard') {
+                dash.classList.remove('hidden');
+                hist.classList.add('hidden');
+                navDash.className = "flex items-center px-4 py-3 bg-brand-light text-brand font-medium rounded-lg";
+                navHist.className = "flex items-center px-4 py-3 text-gray-600 hover:bg-gray-50 rounded-lg";
+            } else {
+                dash.classList.add('hidden');
+                hist.classList.remove('hidden');
+                navDash.className = "flex items-center px-4 py-3 text-gray-600 hover:bg-gray-50 rounded-lg";
+                navHist.className = "flex items-center px-4 py-3 bg-brand-light text-brand font-medium rounded-lg";
+            }
+        }
+
+        // --- INISIALISASI CHART.JS ---
+        
+        // Konfigurasi umum untuk Chart
+        Chart.defaults.font.family = "'Inter', sans-serif";
+        Chart.defaults.color = '#6b7280';
+
+        // 1. Chart Real-time (Dashboard)
+        const ctxRealtime = document.getElementById('realtimeChart').getContext('2d');
+        const realtimeChart = new Chart(ctxRealtime, {
+            type: 'line',
+            data: {
+                labels: ['22.00.00', '22.00.10', '22.00.20', '22.00.30', '22.00.40', '22.00.50', '22.01.00'],
+                datasets: [
+                    {
+                        label: 'Sensor 1',
+                        data: [24.5, 24.8, 25.0, 25.1, 25.0, 25.0, 25.0],
+                        borderColor: '#2e7d32', // brand
+                        backgroundColor: '#2e7d32',
+                        borderWidth: 2,
+                        tension: 0.1,
+                        pointRadius: 0
+                    },
+                    {
+                        label: 'Sensor 2',
+                        data: [24.2, 24.5, 24.5, 22.0, 18.0, 17.5, 17.5],
+                        borderColor: '#d32f2f', // danger
+                        backgroundColor: '#d32f2f',
+                        borderWidth: 2,
+                        tension: 0.1,
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    y: { 
+                        beginAtZero: true, 
+                        max: 30, // Kapasitas maksimal 30 L/menit
+                        title: { display: true, text: 'Debit (L/menit)' }
+                    },
+                    x: { grid: { display: false } }
+                }
+            }
+        });
+
+        // 2. Chart Historis
+        const ctxHistory = document.getElementById('historyChart').getContext('2d');
+        const historyChart = new Chart(ctxHistory, {
+            type: 'line',
+            data: {
+                labels: ['21.58', '21.59', '22.00', '22.01', '22.02', '22.03', '22.04'],
+                datasets: [
+                    {
+                        label: 'Sensor 1',
+                        data: [24.5, 24.5, 24.8, 25.0, 25.0, 25.0, 25.0],
+                        borderColor: '#2e7d32',
+                        borderWidth: 2,
+                        tension: 0.1,
+                        pointRadius: 0
+                    },
+                    {
+                        label: 'Sensor 2',
+                        data: [24.4, 24.4, 24.6, 24.5, 22.0, 17.5, 17.5],
+                        borderColor: '#d32f2f',
+                        borderWidth: 2,
+                        tension: 0.1,
+                        pointRadius: 0
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    y: { 
+                        beginAtZero: true,
+                        max: 30,
+                        title: { display: true, text: 'Debit (L/menit)' }
+                    },
+                    x: { grid: { display: false } }
+                }
+            }
+        });
+    </script>
+</body>
+</html>
